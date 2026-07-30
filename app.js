@@ -363,9 +363,8 @@ const app = {
       case 'CRITICAL': return 'var(--color-critical)';
       case 'HIGH': return 'var(--color-high)';
       case 'MEDIUM': return 'var(--color-medium)';
-      case 'LOW':
-      case 'INFO': 
-        return 'var(--color-low)';
+      case 'LOW': return '#d97706'; // Amber/Gold color
+      case 'INFO': return 'var(--color-low)'; // Blue/cyan
       default: return 'var(--text-primary)';
     }
   },

@@ -554,8 +554,15 @@ tr:hover .vuln-count-badge {
 }
 
 .btn-filter.severity-low:hover, .btn-filter.severity-low.active {
-  background-color: var(--color-low-bg);
-  color: var(--color-low);
+  background-color: rgba(245, 158, 11, 0.15); /* Light amber background */
+  color: #d97706; /* Amber text */
+  border-color: #d97706;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.3);
+}
+
+.btn-filter.severity-info:hover, .btn-filter.severity-info.active {
+  background-color: var(--color-low-bg); /* Info/Blue background */
+  color: var(--color-low); /* Info/Blue text */
   border-color: var(--color-low);
   box-shadow: 0 0 10px var(--color-low-glow);
 }
