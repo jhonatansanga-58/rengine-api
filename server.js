@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = 8080;
-const TARGET_HOST = 'asm.grupogoit.cloud';
+let TARGET_HOST = 'asm.grupogoit.cloud';
 
 const MIME_TYPES = {
   '.html': 'text/html',
@@ -18,6 +18,143 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml'
 };
 
+// 0. Cargar variables de entorno desde archivo .env local si existe
+const envPath = path.join(__dirname, '.env');
+if (fs.existsSync(envPath)) {
+  const envContent = fs.readFileSync(envPath, 'utf8');
+  envContent.split(/\r?\n/).forEach(line => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) return;
+    const index = trimmed.indexOf('=');
+    if (index !== -1) {
+      const key = trimmed.substring(0, index).trim();
+      const value = trimmed.substring(index + 1).trim().replace(/^['"]|['"]$/g, '');
+      process.env[key] = value;
+    }
+  });
+}
+
+// Configurar el host de destino basado en la URL
+if (process.env.RENGINE_URL) {
+  try {
+    const urlObj = new URL(process.env.RENGINE_URL);
+    TARGET_HOST = urlObj.hostname;
+  } catch (err) {
+    console.error(`[Env error] URL inválida en RENGINE_URL:`, process.env.RENGINE_URL);
+  }
+}
+
+// Estructura para almacenar la sesión del backend en memoria
+const backendSession = {
+  sessionId: null,
+  csrfToken: null,
+  cookieSession1: null
+};
+
+// Helper para parsear cookies
+function parseCookies(cookieHeader) {
+  if (!cookieHeader) return {};
+  const cookies = {};
+  const arrayHeaders = Array.isArray(cookieHeader) ? cookieHeader : [cookieHeader];
+  for (const header of arrayHeaders) {
+    const parts = header.split(/,(?=[^;]*=)/);
+    for (const part of parts) {
+      const cookie = part.split(';')[0].trim();
+      const [key, val] = cookie.split('=');
+      if (key && val) {
+        cookies[key] = val;
+      }
+    }
+  }
+  return cookies;
+}
+
+// Helper para hacer peticiones HTTPS
+function httpsRequest(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(url, options, (res) => {
+      let data = [];
+      res.on('data', (chunk) => data.push(chunk));
+      res.on('end', () => {
+        resolve({
+          statusCode: res.statusCode,
+          headers: res.headers,
+          body: Buffer.concat(data).toString('utf8')
+        });
+      });
+    });
+    req.on('error', reject);
+    if (options.body) {
+      req.write(options.body);
+    }
+    req.end();
+  });
+}
+
+// Intentar login en segundo plano
+async function authenticateRengine() {
+  const url = process.env.RENGINE_URL;
+  const username = process.env.RENGINE_USERNAME;
+  const password = process.env.RENGINE_PASSWORD;
+
+  if (!url || !username || !password) {
+    console.log("[Auth] No se configuraron credenciales completas en process.env. Modo manual/mock activo.");
+    return;
+  }
+
+  console.log(`[Auth] Intentando inicio de sesión transparente en reNgine (${url}) para usuario "${username}"...`);
+  try {
+    let initUrl = `${url.replace(/\/$/, '')}/go-xoc/admin_interface/`;
+    let initRes = await httpsRequest(initUrl);
+    let cookies = parseCookies(initRes.headers['set-cookie']);
+
+    if (initRes.statusCode === 302) {
+      const newLocation = `https://${TARGET_HOST}${initRes.headers['location']}`;
+      const cookieHeader = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
+      initRes = await httpsRequest(newLocation, {
+        headers: { 'Cookie': cookieHeader }
+      });
+      const redirectCookies = parseCookies(initRes.headers['set-cookie']);
+      cookies = { ...cookies, ...redirectCookies };
+    }
+
+    const csrfToken = cookies['csrftoken'];
+    const cookieSession = cookies['cookiesession1'];
+
+    if (!csrfToken) {
+      throw new Error("No se pudo obtener el token CSRF inicial.");
+    }
+
+    const payload = `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&csrfmiddlewaretoken=${encodeURIComponent(csrfToken)}`;
+    const cookieHeader = `csrftoken=${csrfToken}${cookieSession ? `; cookiesession1=${cookieSession}` : ''}`;
+
+    const loginUrl = `https://${TARGET_HOST}/login/?next=/go-xoc/admin_interface/`;
+    const loginRes = await httpsRequest(loginUrl, {
+      method: 'POST',
+      headers: {
+        'Cookie': cookieHeader,
+        'Referer': loginUrl,
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: payload
+    });
+
+    const sessionCookies = parseCookies(loginRes.headers['set-cookie']);
+    const sessionId = sessionCookies['sessionid'] || cookies['sessionid'];
+
+    if (sessionId) {
+      backendSession.sessionId = sessionId;
+      backendSession.csrfToken = csrfToken;
+      backendSession.cookieSession1 = cookieSession || null;
+      console.log(`[Auth] ✅ Autenticación exitosa! Sesión cacheada en memoria del servidor.`);
+    } else {
+      console.error(`[Auth] ❌ Inicio de sesión fallido. Verifique las credenciales en el archivo .env.`);
+    }
+  } catch (err) {
+    console.error(`[Auth] ❌ Error en la conexión de inicio de sesión:`, err.message);
+  }
+}
+
 const server = http.createServer((req, res) => {
   // Manejo de peticiones de Preflight (OPTIONS) para evitar bloqueos CORS locales
   if (req.method === 'OPTIONS') {
@@ -28,6 +165,20 @@ const server = http.createServer((req, res) => {
       'Access-Control-Allow-Credentials': 'true'
     });
     res.end();
+    return;
+  }
+
+  // Endpoint para que el frontend obtenga la configuración del proyecto y estado
+  if (req.url === '/api/project-config') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*'
+    });
+    res.end(JSON.stringify({
+      mode: process.env.RENGINE_USERNAME ? 'api' : 'mock',
+      url: process.env.RENGINE_URL || 'https://asm.grupogoit.cloud/go-xoc',
+      project: process.env.RENGINE_PROJECT || 'go-xoc'
+    }));
     return;
   }
 
@@ -53,10 +204,23 @@ const server = http.createServer((req, res) => {
         .replace('/api-proxy', '');
     }
 
-    // Filtrar cookies para enviar únicamente las que pertenecen a reNgine.
-    // Esto evita que cookies de otros proyectos en localhost (como Medusa, Stripe, Next.js)
-    // causen desbordamientos de cabecera o bloqueos (500) en el WAF/servidor remoto.
-    if (headers['cookie']) {
+    // Inyectar credenciales del backend si el proxy se auto-autenticó.
+    // Si no, filtrar las cookies del navegador para pasar solo las permitidas.
+    if (backendSession.sessionId) {
+      const cookiesList = [
+        `sessionid=${backendSession.sessionId}`,
+        `csrftoken=${backendSession.csrfToken}`
+      ];
+      if (backendSession.cookieSession1) {
+        cookiesList.push(`cookiesession1=${backendSession.cookieSession1}`);
+      }
+      headers['cookie'] = cookiesList.join('; ');
+      
+      // DRF también necesita el encabezado X-CSRFToken para peticiones de escritura
+      if (req.method !== 'GET' && req.method !== 'OPTIONS' && backendSession.csrfToken) {
+        headers['x-csrftoken'] = backendSession.csrfToken;
+      }
+    } else if (headers['cookie']) {
       const allowedCookies = ['csrftoken', 'sessionid', 'cookiesession1'];
       const splitCookies = headers['cookie'].split(';').map(c => c.trim());
       const filtered = splitCookies.filter(c => {
@@ -80,15 +244,11 @@ const server = http.createServer((req, res) => {
       if (req.url.includes('login') || req.url.includes('admin_interface')) {
         console.log(`\n--- [DEBUG PROXY REQUEST: ${req.method}] ${req.url} ---`);
         console.log(`Browser Cookies sent:`, req.headers['cookie'] || '(ninguna)');
-        console.log(`Filtered Cookies sent to reNgine:`, headers['cookie'] || '(ninguna)');
-        console.log(`Headers sent to reNgine:`, JSON.stringify(headers, null, 2));
+        console.log(`Forwarded Cookies:`, headers['cookie'] || '(ninguna)');
       }
 
       const proxyReq = https.request(options, (proxyRes) => {
-        // Duplicar cabeceras de respuesta y agregar los permisos CORS
         const resHeaders = { ...proxyRes.headers };
-        
-        // Construir el origen exacto del cliente (evita el uso del comodín '*' que bloquea peticiones con credenciales)
         const clientOrigin = req.headers.origin || (req.headers.host ? `http://${req.headers.host}` : '*');
         resHeaders['Access-Control-Allow-Origin'] = clientOrigin;
         resHeaders['Access-Control-Allow-Credentials'] = 'true';
@@ -103,17 +263,10 @@ const server = http.createServer((req, res) => {
           } else if (loc.includes(TARGET_HOST)) {
             resHeaders['location'] = loc.replace(`https://${TARGET_HOST}`, '/api-proxy');
           }
-          console.log(`[Proxy] Rewrote Location header: ${loc} -> ${resHeaders['location']}`);
         }
         
-        if (req.url.includes('login') || req.url.includes('admin_interface')) {
-          console.log(`\n--- [DEBUG PROXY RESPONSE: ${proxyRes.statusCode}] ${req.url} ---`);
-          console.log(`Original Set-Cookie from reNgine:`, proxyRes.headers['set-cookie'] || '(ninguna)');
-        }
-
         // Reescribir cookies devueltas por el reNgine remoto para remover dominios y forzar Path=/
-        // Esto asegura que el navegador acepte y guarde las cookies csrftoken y sessionid en localhost
-        if (resHeaders['set-cookie']) {
+        if (resHeaders['set-cookie'] && !backendSession.sessionId) {
           const cookies = Array.isArray(resHeaders['set-cookie'])
             ? resHeaders['set-cookie']
             : [resHeaders['set-cookie']];
@@ -128,10 +281,6 @@ const server = http.createServer((req, res) => {
             }).filter(Boolean);
             return cleanedParts.join('; ');
           });
-          
-          if (req.url.includes('login') || req.url.includes('admin_interface')) {
-            console.log(`Rewritten Set-Cookie sent to Browser:`, resHeaders['set-cookie']);
-          }
         }
 
         res.writeHead(proxyRes.statusCode, resHeaders);
@@ -153,7 +302,6 @@ const server = http.createServer((req, res) => {
       proxyReq.end();
     };
 
-    // Si es una petición de escritura, leemos el cuerpo para forzar/inyectar la cookie csrftoken si fuese necesario
     if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
       let bodyData = [];
       req.on('data', (chunk) => {
@@ -171,16 +319,14 @@ const server = http.createServer((req, res) => {
           }
         }
         
-        if (csrfTokenFromForm) {
+        if (csrfTokenFromForm && !backendSession.sessionId) {
           let currentCookie = headers['cookie'] || '';
-          // Reemplazar o agregar la cookie csrftoken de forma mandatoria
           if (currentCookie.includes('csrftoken=')) {
             headers['cookie'] = currentCookie.replace(/csrftoken=[^;]+/g, `csrftoken=${csrfTokenFromForm}`);
           } else {
             const separator = currentCookie ? '; ' : '';
             headers['cookie'] = `${currentCookie}${separator}csrftoken=${csrfTokenFromForm}`;
           }
-          console.log(`[Proxy] Forzando inyección de cookie CSRF en la llamada saliente: csrftoken=${csrfTokenFromForm}`);
         }
         
         performProxyRequest(buffer);
@@ -216,9 +362,17 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`\n=============================================================`);
-  console.log(`🚀 reNgine Dashboard disponible en: http://localhost:${PORT}`);
-  console.log(`🔒 Proxy CORS de la API activo en: http://localhost:${PORT}/api-proxy/`);
-  console.log(`=============================================================\n`);
+// Iniciar sesión y arrancar servidor
+authenticateRengine().then(() => {
+  server.listen(PORT, () => {
+    console.log(`\n=============================================================`);
+    console.log(`🚀 reNgine Dashboard disponible en: http://localhost:${PORT}`);
+    console.log(`🔒 Proxy CORS de la API activo en: http://localhost:${PORT}/api-proxy/`);
+    if (process.env.RENGINE_USERNAME) {
+      console.log(`🔑 Autenticación automática activa para usuario: ${process.env.RENGINE_USERNAME}`);
+    } else {
+      console.log(`ℹ️ Autenticación manual o modo Mock activo (sin variables en .env)`);
+    }
+    console.log(`=============================================================\n`);
+  });
 });

@@ -49,19 +49,57 @@ const app = {
       }
     });
 
-    // Cargar credenciales guardadas en localStorage si existen
-    const savedConfig = localStorage.getItem('rengine_config');
-    if (savedConfig) {
-      try {
-        const parsed = JSON.parse(savedConfig);
-        this.state.apiConfig = { ...this.state.apiConfig, ...parsed };
-        document.getElementById('api-url').value = this.state.apiConfig.url;
-        document.getElementById('api-username').value = this.state.apiConfig.username;
-        document.getElementById('api-password').value = this.state.apiConfig.password;
-        this.logTerminal("Configuración guardada cargada desde localStorage.");
-      } catch (err) {
-        console.error("Error al cargar localStorage:", err);
+    // Consultar configuración automática en el backend
+    this.checkProjectConfig();
+  },
+
+  // Consultar configuración automática del backend proxy
+  async checkProjectConfig() {
+    try {
+      this.logTerminal("Verificando configuración automática del proxy...");
+      const res = await fetch('/api/project-config');
+      if (!res.ok) throw new Error("No se pudo obtener la configuración del proxy.");
+      
+      const config = await res.json();
+      if (config.mode === 'api') {
+        this.logTerminal("¡Autenticación del proxy detectada! Cargando API real...");
+        this.state.provider = 'api';
+        this.state.apiConfig = {
+          url: config.url,
+          username: '',
+          password: '',
+          sessionId: 'browser-managed' // El proxy maneja las cookies por nosotros
+        };
+        this.updateProviderBadge();
+        
+        // Ocultar botón de configuración manual ya que el backend está auto-configurado
+        const settingsLi = document.getElementById('nav-settings-item');
+        if (settingsLi) {
+          settingsLi.style.display = 'none';
+        }
+        
+        await this.loadApiTargets();
+        this.logTerminal("Dashboard sincronizado automáticamente.", "success");
+      } else {
+        this.logTerminal("Proxy en modo mock. Utilizando almacenamiento local y datos simulados.");
+        
+        // Cargar credenciales guardadas en localStorage si existen para desarrollo local manual
+        const savedConfig = localStorage.getItem('rengine_config');
+        if (savedConfig) {
+          try {
+            const parsed = JSON.parse(savedConfig);
+            this.state.apiConfig = { ...this.state.apiConfig, ...parsed };
+            document.getElementById('api-url').value = this.state.apiConfig.url;
+            document.getElementById('api-username').value = this.state.apiConfig.username;
+            document.getElementById('api-password').value = this.state.apiConfig.password;
+            this.logTerminal("Configuración manual cargada desde localStorage.");
+          } catch (err) {
+            console.error("Error al cargar localStorage:", err);
+          }
+        }
       }
+    } catch (err) {
+      console.warn("No se pudo conectar al endpoint de configuración del proxy:", err.message);
     }
   },
 
