@@ -1,4 +1,9 @@
 // app.js
+import MOCK_DATA from './mockData.js';
+import RengineAPI from './rengineApi.js';
+import { TargetsTable } from './components/TargetsTable.js';
+import { VulnerabilitiesTable } from './components/VulnerabilitiesTable.js';
+import { VulnerabilityModal } from './components/VulnerabilityModal.js';
 
 const app = {
   // Estado de la Aplicación
@@ -25,6 +30,11 @@ const app = {
     console.log("[App] Inicializando Dashboard...");
     this.logTerminal("Sistema iniciado. Cargando datos simulados (Mock)...");
     
+    // Inicializar Componentes Modulares
+    this.targetsTable = new TargetsTable('targets-tbody', (id) => this.viewTargetDetails(id));
+    this.vulnerabilitiesTable = new VulnerabilitiesTable('vulnerabilities-tbody', (id) => this.openModal(id), (sev) => this.getSeverityColor(sev));
+    this.vulnerabilityModal = new VulnerabilityModal('vuln-modal');
+
     // Cargar datos mock por defecto
     this.state.targets = JSON.parse(JSON.stringify(MOCK_DATA));
     
@@ -123,39 +133,7 @@ const app = {
 
   // Renderizar la lista de Targets
   renderTargets() {
-    const tbody = document.getElementById('targets-tbody');
-    tbody.innerHTML = '';
-
-    // Filtrar targets por búsqueda
-    const filtered = this.state.targets.filter(t => 
-      t.target.toLowerCase().includes(this.state.globalSearchQuery.toLowerCase())
-    );
-
-    if (filtered.length === 0) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="2" class="text-center" style="text-align: center; color: var(--text-muted); padding: 40px;">
-            No se encontraron objetivos que coincidan con la búsqueda.
-          </td>
-        </tr>
-      `;
-      return;
-    }
-
-    filtered.forEach(t => {
-      const tr = document.createElement('tr');
-      tr.onclick = () => this.viewTargetDetails(t.id);
-      
-      tr.innerHTML = `
-        <td style="font-weight: 500; font-size: 15px;">${t.target}</td>
-        <td class="text-right">
-          <button class="vuln-count-badge">
-            ${t.vulnerabilitiesCount} Vulnerabilities
-          </button>
-        </td>
-      `;
-      tbody.appendChild(tr);
-    });
+    this.targetsTable.render(this.state.targets, this.state.globalSearchQuery);
   },
 
   // Entrar a la vista de detalle de un Target
@@ -286,75 +264,12 @@ const app = {
 
   // Renderizar las vulnerabilidades asociadas al Target seleccionado
   renderVulnerabilities() {
-    const tbody = document.getElementById('vulnerabilities-tbody');
-    tbody.innerHTML = '';
-
-    if (!this.state.selectedTarget || !this.state.selectedTarget.vulnerabilities) return;
-
-    let list = this.state.selectedTarget.vulnerabilities;
-
-    // Filtrar por Severidad
-    if (this.state.selectedSeverityFilter !== 'ALL') {
-      list = list.filter(v => v.severity === this.state.selectedSeverityFilter);
-    }
-
-    // Filtrar por Buscador de Detalle
-    if (this.state.detailSearchQuery.trim() !== '') {
-      const q = this.state.detailSearchQuery.toLowerCase();
-      list = list.filter(v => 
-        v.title.toLowerCase().includes(q) || 
-        v.vulnerableUrl.toLowerCase().includes(q) || 
-        v.source.toLowerCase().includes(q)
-      );
-    }
-
-    if (list.length === 0) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="5" class="text-center" style="text-align: center; color: var(--text-muted); padding: 40px;">
-            No hay vulnerabilidades que coincidan con los filtros actuales.
-          </td>
-        </tr>
-      `;
-      return;
-    }
-
-    list.forEach(v => {
-      const tr = document.createElement('tr');
-      tr.onclick = () => this.openModal(v.id);
-      
-      const titleColor = this.getSeverityColor(v.severity);
-      
-      const cweHtml = v.cwe ? `<span class="badge-cwe">${v.cwe}</span>` : '';
-      const tagsHtml = v.tags && v.tags.length > 0
-        ? `<div class="vuln-tags-container">
-            ${v.tags.map(tag => `<span class="vuln-tag">${tag}</span>`).join('')}
-           </div>`
-        : '';
-
-      tr.innerHTML = `
-        <td>
-          <span class="badge-source">${v.source}</span>
-        </td>
-        <td>
-          <div class="vuln-title-cell">
-            <span class="vuln-title" style="color: ${titleColor};">${v.title}</span>
-            ${cweHtml}
-            ${tagsHtml}
-          </div>
-        </td>
-        <td>
-          <span class="severity-pill ${v.severity.toLowerCase()}">${v.severity}</span>
-        </td>
-        <td>
-          <div class="url-cell" title="${v.vulnerableUrl}">${v.vulnerableUrl}</div>
-        </td>
-        <td>
-          <span class="status-pill ${v.status.toLowerCase()}">${v.status}</span>
-        </td>
-      `;
-      tbody.appendChild(tr);
-    });
+    if (!this.state.selectedTarget) return;
+    this.vulnerabilitiesTable.render(
+      this.state.selectedTarget.vulnerabilities,
+      this.state.selectedSeverityFilter,
+      this.state.detailSearchQuery
+    );
   },
 
   // Color exacto por severidad
@@ -484,189 +399,11 @@ const app = {
     if (!this.state.selectedTarget) return;
     const vuln = this.state.selectedTarget.vulnerabilities.find(v => v.id === vulnId);
     if (!vuln) return;
-
-    // Configurar campos del Modal
-    const modal = document.getElementById('vuln-modal');
-    
-    // Título superior del modal (incluye circulo de color de severidad)
-    const severityBadge = document.getElementById('modal-severity-badge');
-    severityBadge.className = `modal-severity-badge ${vuln.severity.toLowerCase()}`;
-    severityBadge.textContent = vuln.severity;
-    
-    document.getElementById('modal-title').textContent = vuln.title;
-    
-    // Metadatos
-    document.getElementById('modal-vuln-id').textContent = vuln.id;
-    document.getElementById('modal-discovered-date').textContent = vuln.discoveredOn;
-    document.getElementById('modal-severity-text').textContent = vuln.severity;
-    document.getElementById('modal-type-text').textContent = vuln.type;
-    document.getElementById('modal-source-text').textContent = vuln.source;
-    
-    // URL
-    const urlLink = document.getElementById('modal-url');
-    urlLink.href = vuln.vulnerableUrl;
-    urlLink.textContent = vuln.vulnerableUrl;
-    if (vuln.vulnerableUrl === 'N/A' || vuln.vulnerableUrl === '#') {
-      urlLink.removeAttribute('href');
-      urlLink.style.pointerEvents = 'none';
-      urlLink.style.textDecoration = 'none';
-    } else {
-      urlLink.style.pointerEvents = 'auto';
-      urlLink.style.textDecoration = 'underline';
-    }
-
-    // Contenedor de acordeones
-    const accordionContainer = modal.querySelector('.accordion-container');
-    accordionContainer.innerHTML = ''; // Limpiar todo
-
-    let firstActiveSet = false;
-
-    const addAccordionItem = (title, contentHtml) => {
-      const activeClass = !firstActiveSet ? 'active' : '';
-      const maxHeight = !firstActiveSet ? '400px' : '0';
-      const arrowIcon = !firstActiveSet ? '▼' : '▶';
-      firstActiveSet = true;
-
-      const itemDiv = document.createElement('div');
-      itemDiv.className = `accordion-item ${activeClass}`;
-      itemDiv.innerHTML = `
-        <button class="accordion-trigger" onclick="app.toggleAccordion(this)">
-          <span class="trigger-text">${title}</span>
-          <span class="trigger-icon">${arrowIcon}</span>
-        </button>
-        <div class="accordion-content" style="max-height: ${maxHeight};">
-          <div class="inner-content">
-            ${contentHtml}
-          </div>
-        </div>
-      `;
-      accordionContainer.appendChild(itemDiv);
-    };
-
-    // 1. Vulnerability Description
-    if (vuln.description && vuln.description !== 'N/A') {
-      addAccordionItem('Vulnerability Description', `<p style="line-height: 1.6; color: var(--text-secondary);">${vuln.description}</p>`);
-    }
-
-    // 2. Vulnerability Classification (CWE)
-    if (vuln.cwe) {
-      addAccordionItem('Vulnerability Classification', `
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <span class="meta-label" style="font-weight: 600; color: var(--text-secondary); width: 80px;">CWE IDs</span>
-          <span class="badge-cwe" style="margin-top: 0;">${vuln.cwe}</span>
-        </div>
-      `);
-    }
-
-    // 3. Nuclei Template Details
-    if (vuln.template || vuln.templateId || vuln.templateUrl || vuln.matcherName) {
-      let detailsHtml = `
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-      `;
-      if (vuln.template) {
-        detailsHtml += `
-          <div style="display: flex; align-items: baseline; gap: 8px;">
-            <span style="font-weight: 600; color: var(--text-secondary); width: 120px; flex-shrink: 0;">Template</span>
-            <span style="font-family: monospace; color: var(--text-primary); font-size: 13px;">${vuln.template}</span>
-          </div>
-        `;
-      }
-      if (vuln.templateUrl) {
-        detailsHtml += `
-          <div style="display: flex; align-items: baseline; gap: 8px;">
-            <span style="font-weight: 600; color: var(--text-secondary); width: 120px; flex-shrink: 0;">Template URL</span>
-            <a href="${vuln.templateUrl}" target="_blank" style="color: var(--text-link); text-decoration: underline; font-size: 13px;">${vuln.templateUrl}</a>
-          </div>
-        `;
-      }
-      if (vuln.templateId) {
-        detailsHtml += `
-          <div style="display: flex; align-items: baseline; gap: 8px;">
-            <span style="font-weight: 600; color: var(--text-secondary); width: 120px; flex-shrink: 0;">Template ID</span>
-            <span style="font-family: monospace; color: var(--text-primary); font-size: 13px;">${vuln.templateId}</span>
-          </div>
-        `;
-      }
-      if (vuln.matcherName) {
-        detailsHtml += `
-          <div style="display: flex; align-items: baseline; gap: 8px;">
-            <span style="font-weight: 600; color: var(--text-secondary); width: 120px; flex-shrink: 0;">Matcher Name</span>
-            <span style="font-family: monospace; color: var(--text-primary); font-size: 13px;">${vuln.matcherName}</span>
-          </div>
-        `;
-      }
-      detailsHtml += `</div>`;
-      addAccordionItem('Nuclei Template Details', detailsHtml);
-    }
-
-    // 4. CURL Command
-    if (vuln.curlCommand) {
-      addAccordionItem('CURL Command', `
-        <pre class="raw-http" style="color: #f43f5e; background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.06); padding: 12px; border-radius: 4px; font-family: monospace; font-size: 13px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;">${vuln.curlCommand}</pre>
-      `);
-    }
-
-    // 5. Extracted Results
-    if (vuln.extractedResults && vuln.extractedResults.length > 0) {
-      const resultsList = vuln.extractedResults.map(r => `<li>${r}</li>`).join('');
-      addAccordionItem('Extracted Results', `
-        <ul style="padding-left: 20px; color: var(--text-secondary); line-height: 1.6; display: flex; flex-direction: column; gap: 6px;">
-          ${resultsList}
-        </ul>
-      `);
-    }
-
-    // 6. HTTP Request
-    if (vuln.httpRequest && vuln.httpRequest !== 'N/A') {
-      addAccordionItem('HTTP Request', `
-        <pre class="raw-http" style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.06); padding: 12px; border-radius: 4px; font-family: monospace; font-size: 13px; overflow-x: auto; white-space: pre-wrap; color: #cbd5e1;">${vuln.httpRequest}</pre>
-      `);
-    }
-
-    // 7. HTTP Response
-    if (vuln.httpResponse && vuln.httpResponse !== 'N/A') {
-      addAccordionItem('HTTP Response', `
-        <pre class="raw-http" style="background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.06); padding: 12px; border-radius: 4px; font-family: monospace; font-size: 13px; overflow-x: auto; white-space: pre-wrap; color: #cbd5e1;">${vuln.httpResponse}</pre>
-      `);
-    }
-
-    // Activar Overlay
-    modal.classList.add('active');
+    this.vulnerabilityModal.open(vuln);
   },
 
   closeModal() {
-    document.getElementById('vuln-modal').classList.remove('active');
-  },
-
-  handleModalOverlayClick(event) {
-    // Si hace click exactamente en el fondo (overlay), cerrar
-    if (event.target.id === 'vuln-modal') {
-      this.closeModal();
-    }
-  },
-
-  // Acordeones dentro del modal
-  toggleAccordion(trigger) {
-    const item = trigger.closest('.accordion-item');
-    const content = item.querySelector('.accordion-content');
-    const isActive = item.classList.contains('active');
-
-    // Cerrar los otros
-    const allItems = item.closest('.accordion-container').querySelectorAll('.accordion-item');
-    allItems.forEach(i => {
-      i.classList.remove('active');
-      i.querySelector('.accordion-content').style.maxHeight = '0';
-      const icon = i.querySelector('.trigger-icon');
-      if (icon) icon.textContent = '▶';
-    });
-
-    // Toggle el seleccionado
-    if (!isActive) {
-      item.classList.add('active');
-      content.style.maxHeight = '400px'; // Ajustar altura
-      const icon = trigger.querySelector('.trigger-icon');
-      if (icon) icon.textContent = '▼';
-    }
+    this.vulnerabilityModal.close();
   },
 
   // Log en Consola de Configuración
@@ -762,6 +499,9 @@ const app = {
     }
   }
 };
+
+// Exportar globalmente para soportar los handlers inline de index.html
+window.app = app;
 
 // Iniciar aplicación una vez cargado el DOM
 document.addEventListener('DOMContentLoaded', () => {
