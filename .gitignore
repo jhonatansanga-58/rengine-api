@@ -1,0 +1,14 @@
+# Dependency directories
+node_modules/
+
+# Local env files
+.env
+.env.local
+
+# Project test and scratch files
+scratch/
+test_rengine.js
+
+# OS metadata
+.DS_Store
+Thumbs.db

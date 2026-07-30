@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>reNgine - Dashboard de Reportes Premium</title>
+  <!-- Google Fonts: Outfit -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="dark-mode">
+  <div class="app-container">
+    
+    <!-- Sidebar / Panel Lateral -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="logo-container">
+          <span class="logo-icon">⚡</span>
+          <span class="logo-text">reNgine <span class="logo-subtext">Reports</span></span>
+        </div>
+      </div>
+      <nav class="sidebar-nav">
+        <ul>
+          <li>
+            <a href="#" class="nav-link active" id="nav-targets" onclick="app.switchView('targets-view')">
+              <span class="nav-icon">🎯</span>
+              <span class="nav-label">Objetivos (Targets)</span>
+            </a>
+          </li>
+          <li>
+            <a href="#" class="nav-link" id="nav-settings" onclick="app.switchView('settings-view')">
+              <span class="nav-icon">⚙️</span>
+              <span class="nav-label">Configuración API</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="provider-badge mock" id="provider-badge">
+          <span class="badge-dot"></span>
+          <span class="badge-text" id="provider-text">Modo: Mock Data</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      
+      <!-- Top Header / Barra Superior -->
+      <header class="top-header">
+        <div class="header-left">
+          <h1 id="view-title">Objetivos Escaneados</h1>
+        </div>
+        <div class="header-right">
+          <!-- Buscador Global -->
+          <div class="search-container" id="global-search-container">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="global-search" placeholder="Buscar objetivos..." oninput="app.handleSearch(this.value)">
+          </div>
+          <!-- Botón de Recarga -->
+          <button class="btn btn-secondary" onclick="app.refreshData()" title="Recargar datos">
+            <span class="btn-icon">🔄</span> Actualizar
+          </button>
+        </div>
+      </header>
+
+      <!-- View Container -->
+      <div class="view-content">
+
+        <!-- 1. Vista de Objetivos (Grid/Listado) -->
+        <section id="targets-view" class="view-section active">
+          <div class="card glass">
+            <div class="table-container">
+              <table class="data-table" id="targets-table">
+                <thead>
+                  <tr>
+                    <th>Target</th>
+                    <th class="text-right">Vulnerabilities Count</th>
+                  </tr>
+                </thead>
+                <tbody id="targets-tbody">
+                  <!-- Rendered dynamically by app.js -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Vista de Detalles de Target -->
+        <section id="target-detail-view" class="view-section">
+          <!-- Navegación tipo Breadcrumbs -->
+          <div class="breadcrumbs">
+            <a href="#" onclick="app.switchView('targets-view')">🎯 Objetivos</a>
+            <span class="separator">/</span>
+            <span id="breadcrumb-target-name" class="active-crumb">grupogoit.cloud</span>
+          </div>
+
+          <!-- Filtros Rápidos por Severidad -->
+          <div class="filter-bar card glass">
+            <div class="filter-group">
+              <span class="filter-label">Filtrar por Severidad:</span>
+              <div class="filter-buttons">
+                <button class="btn btn-filter active" data-severity="ALL" onclick="app.filterSeverity('ALL')">Todas</button>
+                <button class="btn btn-filter severity-critical" data-severity="CRITICAL" onclick="app.filterSeverity('CRITICAL')">🔴 Critical</button>
+                <button class="btn btn-filter severity-high" data-severity="HIGH" onclick="app.filterSeverity('HIGH')">🟠 High</button>
+                <button class="btn btn-filter severity-medium" data-severity="MEDIUM" onclick="app.filterSeverity('MEDIUM')">🟡 Medium</button>
+                <button class="btn btn-filter severity-low" data-severity="LOW" onclick="app.filterSeverity('LOW')">🔵 Low / Info</button>
+              </div>
+            </div>
+            
+            <div class="search-container">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="detail-search" placeholder="Filtrar por título o URL..." oninput="app.handleDetailSearch(this.value)">
+            </div>
+          </div>
+
+          <!-- Tabla de Vulnerabilidades -->
+          <div class="card glass">
+            <div class="table-container">
+              <table class="data-table" id="vulnerabilities-table">
+                <thead>
+                  <tr>
+                    <th>Source</th>
+                    <th>Title</th>
+                    <th>Severity</th>
+                    <th>Vulnerable URL</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="vulnerabilities-tbody">
+                  <!-- Rendered dynamically by app.js -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Vista de Configuración de API -->
+        <section id="settings-view" class="view-section">
+          <div class="grid-layout">
+            
+            <!-- Formulario de Configuración -->
+            <div class="card glass card-form">
+              <div class="card-header">
+                <h2>Conexión a reNgine API</h2>
+                <p class="subtitle">Configura los parámetros para conectar con tu servidor real de reNgine.</p>
+              </div>
+              <div class="card-body">
+                <div class="form-group">
+                  <label for="api-url">URL del Servidor reNgine</label>
+                  <input type="url" id="api-url" placeholder="https://asm.grupogoit.cloud/go-xoc" value="https://asm.grupogoit.cloud/go-xoc">
+                </div>
+                <div class="form-group-row">
+                  <div class="form-group">
+                    <label for="api-username">Usuario</label>
+                    <input type="text" id="api-username" placeholder="Tu usuario" value="">
+                  </div>
+                  <div class="form-group">
+                    <label for="api-password">Contraseña</label>
+                    <input type="password" id="api-password" placeholder="Tu contraseña" value="">
+                  </div>
+                </div>
+                
+                <div class="form-actions">
+                  <button class="btn btn-primary" onclick="app.testConnection()">
+                    <span class="btn-icon">⚡</span> Probar Conexión &amp; Cargar
+                  </button>
+                  <button class="btn btn-secondary" onclick="app.resetToMock()">
+                    Restablecer a Mock Data
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel de Estado y Logs -->
+            <div class="card glass card-logs">
+              <div class="card-header">
+                <h2>Estado de Conexión</h2>
+              </div>
+              <div class="card-body flex-column">
+                <div class="status-indicator-panel">
+                  <div class="status-circle" id="connection-status-circle"></div>
+                  <div class="status-details">
+                    <h3 id="connection-status-title">Desconectado</h3>
+                    <p id="connection-status-desc">Utilizando datos simulados locales.</p>
+                  </div>
+                </div>
+
+                <div class="logs-container">
+                  <div class="logs-header">
+                    <span>Registro de Conexión (Console Logs)</span>
+                    <button class="btn-clear-logs" onclick="app.clearLogs()">Limpiar</button>
+                  </div>
+                  <pre class="logs-terminal" id="logs-terminal">Esperando inicialización...</pre>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Modal de Detalle de Vulnerabilidad (Overlay) -->
+  <div class="modal-overlay" id="vuln-modal" onclick="app.handleModalOverlayClick(event)">
+    <div class="modal-content glass">
+      
+      <!-- Modal Header -->
+      <div class="modal-header">
+        <div class="modal-title-container">
+          <span class="modal-severity-badge" id="modal-severity-badge">MEDIUM</span>
+          <h2 class="modal-title" id="modal-title">XSS (Cross Site Scripting)</h2>
+        </div>
+        <button class="modal-close" onclick="app.closeModal()">&times;</button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="modal-body">
+        
+        <!-- Metadata Grid -->
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">ID:</span>
+            <span class="meta-value" id="modal-vuln-id">1088</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Discovered on:</span>
+            <span class="meta-value" id="modal-discovered-date">Jul 08, 2026 22:56</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Severity:</span>
+            <span class="meta-value" id="modal-severity-text">Medium</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Type:</span>
+            <span class="meta-value" id="modal-type-text">XSS</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Source:</span>
+            <span class="meta-value" id="modal-source-text">DALFOX</span>
+          </div>
+        </div>
+
+        <div class="meta-item-full">
+          <span class="meta-label">URL:</span>
+          <a href="#" target="_blank" class="meta-link" id="modal-url">https://kron.grupogoit.cloud/...</a>
+        </div>
+
+        <hr class="modal-divider">
+
+        <!-- Accordions Container -->
+        <div class="accordion-container">
+          
+          <!-- Accordion 1: Description -->
+          <div class="accordion-item active">
+            <button class="accordion-trigger" onclick="app.toggleAccordion(this)">
+              <span class="trigger-text">Vulnerability Description</span>
+              <span class="trigger-icon">▼</span>
+            </button>
+            <div class="accordion-content">
+              <div class="inner-content" id="modal-desc-content">
+                <!-- Description injection -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Accordion 2: Classification -->
+          <div class="accordion-item">
+            <button class="accordion-trigger" onclick="app.toggleAccordion(this)">
+              <span class="trigger-text">Vulnerability Classification</span>
+              <span class="trigger-icon">▼</span>
+            </button>
+            <div class="accordion-content">
+              <div class="inner-content" id="modal-class-content">
+                <span class="meta-label">CWE IDs:</span>
+                <span class="badge badge-cwe" id="modal-cwe-badge">CWE-79</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Accordion 3: HTTP Request -->
+          <div class="accordion-item">
+            <button class="accordion-trigger" onclick="app.toggleAccordion(this)">
+              <span class="trigger-text">HTTP Request</span>
+              <span class="trigger-icon">▼</span>
+            </button>
+            <div class="accordion-content">
+              <div class="inner-content">
+                <pre class="raw-http" id="modal-request-content">GET / HTTP/1.1</pre>
+              </div>
+            </div>
+          </div>
+
+          <!-- Accordion 4: HTTP Response -->
+          <div class="accordion-item">
+            <button class="accordion-trigger" onclick="app.toggleAccordion(this)">
+              <span class="trigger-text">HTTP Response</span>
+              <span class="trigger-icon">▼</span>
+            </button>
+            <div class="accordion-content">
+              <div class="inner-content">
+                <pre class="raw-http" id="modal-response-content">HTTP/1.1 200 OK</pre>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="modal-footer-actions">
+        <button class="btn btn-secondary" onclick="app.closeModal()">Cerrar</button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="mockData.js"></script>
+  <script src="rengineApi.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
